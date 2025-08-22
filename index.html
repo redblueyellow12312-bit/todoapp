@@ -34,6 +34,23 @@
   .progress { width: 100%; height: 10px; background: #eef2f7; border-radius: 999px; overflow: hidden; }
   .progress > span { display: block; height: 100%; background: #22c55e; width: 0%; transition: width .25s ease; }
   .stat { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; color: #334155; }
+/* iOSのフォーム自動ズーム対策：入力系は常に16px以上 */
+@supports (-webkit-touch-callout: none) {
+  input[type="text"],
+  input[type="date"],
+  input[type="month"],
+  input[type="number"],
+  input[type="email"],
+  input[type="search"],
+  textarea,
+  select {
+    font-size: 16px;     /* ★ここがポイント */
+    line-height: 1.4;
+  }
+}
+
+/* 念のため：iOSの自動文字サイズ調整を抑える */
+html { -webkit-text-size-adjust: 100%; }
 
   /* ▼▼ フィルタ（チップ）の表示を明示。常に文字が見えるように ▼▼ */
   .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
