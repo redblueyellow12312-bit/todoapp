@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>TODO + 達成率（毎日タスク対応／フィルタ表示修正）</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  :root { --radius: 14px; --pad: 14px; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Helvetica Neue", Arial, "Noto Sans JP", sans-serif;
+         margin: 0; padding: 16px; line-height: 1.4; background: #f6f7f9; color: #0f172a; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .app { max-width: 720px; margin: 0 auto; display: grid; gap: 12px; }
+  .card { background: #fff; border-radius: var(--radius); padding: var(--pad); box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type="text"]{ flex: 1 1 260px; padding: 10px 12px; border-radius: 10px; border: 1px solid #ddd; }
+  input[type="date"], input[type="month"]{ padding: 8px; border-radius: 10px; border: 1px solid #ddd; }
+  label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+  button, .btn { border: none; padding: 10px 14px; border-radius: 12px; cursor: pointer; background: #0b66ff; color: white; font-weight: 600; }
+  button.secondary { background: #eef2ff; color: #334; }
+  .muted { color: #667085; font-size: 12px; }
+  .list { display: grid; gap: 8px; margin-top: 8px; }
+  .item { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; border: 1px solid #eee; background: #fff; }
+  .item.completed { opacity: .6; }
+  .item .title { font-size: 15px; word-break: break-word; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid #e5e7eb; color: #334155; background: #f8fafc; }
+  .badge.blue { background:#eef2ff; border-color:#dde3ff; color:#1e3a8a; }
+  .danger { background: #fff1f1; border-color: #ffe0e0; color: #b42318; }
+  .actions { display: flex; gap: 6px; }
+  .icon-btn { background: #f2f4f7; color: #344054; border-radius: 10px; padding: 8px 10px; font-weight: 600; cursor: pointer; border: none; }
+  .grid-2 { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  @media (min-width: 720px){ .grid-2 { grid-template-columns: 1fr 1fr; } }
+  .progress { width: 100%; height: 10px; background: #eef2f7; border-radius: 999px; overflow: hidden; }
+  .progress > span { display: block; height: 100%; background: #22c55e; width: 0%; transition: width .25s ease; }
+  .stat { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; color: #334155; }
+
+  /* ▼▼ フィルタ（チップ）の表示を明示。常に文字が見えるように ▼▼ */
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chip {
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid #e5e7eb;
+    background: #ffffff;
+    cursor: pointer;
+    color: #0f172a;              /* ← 非アクティブでも文字色を明示 */
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    appearance: none;            /* ← ブラウザ差の影響を抑える */
+    -webkit-appearance: none;
+  }
+  .chip.active { background: #0b66ff; border-color: #0b66ff; color: #ffffff; }
+  .chip:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+  /* ▲▲ ここまで修正 ▲▲ */
+
+  .empty { text-align: center; padding: 20px; color: #94a3b8; }
+  .foot { text-align: center; margin: 16px 0 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>TODO + 達成率（毎日タスク対応）</h1>
+
+  <!-- 入力 -->
+  <div class="card">
+    <div class="row">
+      <input id="taskInput" type="text" placeholder="やることを入力…" />
+      <input id="dateInput" type="date" />
+      <label title="毎日繰り返し（開始日は上の日付）">
+        <input id="dailyInput" type="checkbox" /> 毎日
+      </label>
+      <button id="addBtn">追加</button>
+    </div>
+    <div class="muted" style="margin-top:6px;">
+      ・単発タスク：日付＝予定日。チェックで完了<br/>
+      ・毎日タスク：日付＝開始日。チェックは<strong>今日分</strong>のみ記録（履歴保存）
+    </div>
+  </div>
+
+  <!-- 全体進捗（単発タスク） -->
+  <div class="card">
+    <strong>全体の進捗（単発タスク）</strong>
+    <div class="progress" aria-label="overall progress"><span id="overallBar"></span></div>
+    <div class="stat"><div id="overallText">0 / 0（0%）</div><div class="muted">チェック済 / 単発タスク総数</div></div>
+
+    <div class="filters" role="group" aria-label="表示フィルター">
+      <button class="chip active" data-filter="all"   aria-pressed="true">すべて</button>
+      <button class="chip"        data-filter="open"  aria-pressed="false">未完了</button>
+      <button class="chip"        data-filter="done"  aria-pressed="false">完了のみ</button>
+    </div>
+  </div>
+
+  <!-- 日/⽉の達成率 -->
+  <div class="grid-2">
+    <div class="card" id="dailyCard">
+      <strong>日ごとの達成率（予定日＋毎日タスクの今日分）</strong>
+      <div class="row" style="margin-top:6px;">
+        <input id="dayPicker" type="date">
+        <button id="todayBtn" class="secondary">今日</button>
+      </div>
+      <div class="progress" style="margin-top:8px;"><span id="dayBar"></span></div>
+      <div class="stat"><div id="dayText">対象なし</div><div class="muted">予定日/開始日ベース</div></div>
+    </div>
+
+    <div class="card" id="monthlyCard">
+      <strong>月ごとの達成率（単発の予定日＋毎日タスクの各日分）</strong>
+      <div class="row" style="margin-top:6px;">
+        <input id="monthPicker" type="month">
+        <button id="thisMonthBtn" class="secondary">今月</button>
+      </div>
+      <div class="progress" style="margin-top:8px;"><span id="monthBar"></span></div>
+      <div class="stat"><div id="monthText">対象なし</div><div class="muted">当月の“発生件数”ベース</div></div>
+    </div>
+  </div>
+
+  <!-- リスト -->
+  <div class="card">
+    <strong>タスクリスト</strong>
+    <div id="taskList" class="list"></div>
+    <div id="emptyState" class="empty" hidden>タスクはまだありません</div>
+  </div>
+
+  <div class="foot muted">保存先：localStorage（この端末だけ）。</div>
+</div>
+
+<script>
+(function(){
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
+  const storageKey = "todo.v2.daily";
+
+  /** Task type:
+   *  { id, title, repeat:'none'|'daily',
+   *    due:null|YYYY-MM-DD (単発のみ), startDate:null|YYYY-MM-DD (毎日),
+   *    completed:boolean, completedAt:number|null, doneDates:string[] (毎日の達成日),
+   *    createdAt:number }
+   */
+  let tasks = load();
+
+  // 初期化
+  $('#addBtn').addEventListener('click', onAdd);
+  $('#todayBtn').addEventListener('click', () => { $('#dayPicker').value = todayStr(); render(); });
+  $('#thisMonthBtn').addEventListener('click', () => { $('#monthPicker').value = ymStr(new Date()); render(); });
+  $('#dayPicker').addEventListener('change', render);
+  $('#monthPicker').addEventListener('change', render);
+  $$('.chip').forEach(chip => chip.addEventListener('click', () => {
+    $$('.chip').forEach(c => { c.classList.remove('active'); c.setAttribute('aria-pressed','false'); });
+    chip.classList.add('active');
+    chip.setAttribute('aria-pressed','true');
+    render();
+  }));
+
+  // デフォルトの日/月
+  $('#dayPicker').value = todayStr();
+  $('#monthPicker').value = ymStr(new Date());
+
+  render();
+
+  function onAdd(){
+    const title = $('#taskInput').value.trim();
+    const dateVal = $('#dateInput').value || null;
+    const isDaily = $('#dailyInput').checked;
+    if(!title) return;
+
+    if(isDaily && !dateVal){
+      alert('毎日タスクは開始日を指定してください。');
+      return;
+    }
+
+    const t = {
+      id: String(Date.now()) + Math.random().toString(16).slice(2),
+      title,
+      repeat: isDaily ? 'daily' : 'none',
+      due: isDaily ? null : dateVal,
+      startDate: isDaily ? dateVal : null,
+      completed: false,
+      completedAt: null,
+      doneDates: [],
+      createdAt: Date.now()
+    };
+    tasks.push(t);
+    save();
+    $('#taskInput').value = '';
+    render();
+  }
+
+  function save(){ localStorage.setItem(storageKey, JSON.stringify(tasks)); }
+  function load(){
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem(storageKey) || "[]"); } catch(e){ arr = []; }
+    arr = arr.map(t => ({
+      id: t.id || (Date.now()+Math.random().toString(16).slice(2)),
+      title: t.title || '',
+      repeat: t.repeat || 'none',
+      due: t.due ?? (t.repeat==='daily'? null : t.due ?? null),
+      startDate: t.startDate ?? null,
+      completed: !!t.completed,
+      completedAt: t.completedAt ?? null,
+      doneDates: Array.isArray(t.doneDates) ? t.doneDates : [],
+      createdAt: t.createdAt || Date.now()
+    }));
+    return arr;
+  }
+
+  function render(){
+    const sorted = [...tasks].sort((a,b)=>{
+      if(a.repeat !== b.repeat) return a.repeat==='daily' ? -1 : 1;
+      const aDone = displayDoneState(a, todayStr());
+      const bDone = displayDoneState(b, todayStr());
+      if(aDone !== bDone) return aDone ? 1 : -1;
+      const aDate = a.repeat==='daily' ? a.startDate : a.due;
+      const bDate = b.repeat==='daily' ? b.startDate : b.due;
+      if(aDate && bDate){ if(aDate<bDate) return -1; if(aDate>bDate) return 1; }
+      if(aDate && !bDate) return -1;
+      if(!aDate && bDate) return 1;
+      return a.createdAt - b.createdAt;
+    });
+
+    const filter = $('.chip.active')?.dataset.filter || 'all';
+    const filtered = sorted.filter(t => {
+      if(filter==='open') return !displayDoneState(t, todayStr());
+      if(filter==='done') return displayDoneState(t, todayStr());
+      return true;
+    });
+
+    const container = $('#taskList');
+    container.innerHTML = '';
+    if(filtered.length === 0){
+      $('#emptyState').hidden = false;
+    } else {
+      $('#emptyState').hidden = true;
+      for(const t of filtered){
+        const el = document.createElement('div');
+        const today = todayStr();
+        const isDaily = t.repeat==='daily';
+        const isTodayDone = isDaily ? t.doneDates.includes(today) : t.completed;
+        const overdue = !isDaily && t.due && !t.completed && isOverdue(t.due);
+
+        el.className = 'item' + (isTodayDone && !isDaily ? ' completed' : '');
+        el.innerHTML = `
+          <input type="checkbox" ${isTodayDone?'checked':''} aria-label="complete">
+          <div>
+            <div class="title">${escapeHtml(t.title)}</div>
+            <div class="muted" style="margin-top:2px;">
+              ${isDaily
+                ? `<span class="badge blue">毎日（開始: ${t.startDate})</span> <span class="badge">${isTodayDone?'今日: 完了':'今日: 未完了'}</span>`
+                : (t.due ? `<span class="badge ${overdue ? 'danger':''}">予定日: ${t.due}</span>` : `<span class="badge">予定日なし</span>`)}
+            </div>
+          </div>
+          <div class="actions">
+            <button class="icon-btn" data-act="del" title="削除">削除</button>
+          </div>
+        `;
+
+        const checkbox = el.querySelector('input[type="checkbox"]');
+        checkbox.addEventListener('change', () => {
+          if(isDaily){
+            const i = t.doneDates.indexOf(today);
+            if(checkbox.checked && i===-1) t.doneDates.push(today);
+            if(!checkbox.checked && i!==-1) t.doneDates.splice(i,1);
+          }else{
+            t.completed = checkbox.checked;
+            t.completedAt = t.completed ? Date.now() : null;
+          }
+          save(); render();
+        });
+
+        el.querySelector('[data-act="del"]').addEventListener('click', () => {
+          if(confirm('このタスクを削除しますか？（毎日タスクを消すと履歴も消えます）')) {
+            tasks = tasks.filter(x => x.id !== t.id);
+            save(); render();
+          }
+        });
+        container.appendChild(el);
+      }
+    }
+
+    // 全体進捗（単発）
+    const singles = tasks.filter(t=>t.repeat==='none');
+    const total = singles.length;
+    const done = singles.filter(t=>t.completed).length;
+    const pct = total ? Math.round(done/total*100) : 0;
+    $('#overallBar').style.width = pct + '%';
+    $('#overallText').textContent = `${done} / ${total}（${pct}%）`;
+
+    // 日ごとの達成率
+    const day = $('#dayPicker').value || todayStr();
+    const setSingleDay = singles.filter(t=>t.due===day);
+    const setDailyDay = tasks.filter(t=>t.repeat==='daily' && t.startDate <= day);
+    const dayTotal = setSingleDay.length + setDailyDay.length;
+    const dayDone = setSingleDay.filter(t=>t.completed).length
+                  + setDailyDay.filter(t=>t.doneDates.includes(day)).length;
+    const dayPct = dayTotal ? Math.round(dayDone/dayTotal*100) : 0;
+    $('#dayBar').style.width = dayPct + '%';
+    $('#dayText').textContent = dayTotal ? `${dayDone} / ${dayTotal}（${dayPct}%）` : '対象なし';
+
+    // 月ごとの達成率
+    const ym = $('#monthPicker').value || ymStr(new Date());
+    const [y,m] = ym.split('-').map(Number);
+    const first = new Date(y, m-1, 1); first.setHours(0,0,0,0);
+    const last = new Date(y, m, 0);    last.setHours(0,0,0,0);
+    const days = eachDateStr(first, last);
+
+    const setSingleMonth = singles.filter(t => t.due && inYearMonth(t.due, y, m));
+    let monthTotal = setSingleMonth.length;
+    let monthDone = setSingleMonth.filter(t=>t.completed).length;
+
+    const dailies = tasks.filter(t=>t.repeat==='daily');
+    for(const d of days){
+      for(const t of dailies){
+        if(t.startDate <= d){
+          monthTotal += 1;
+          if(t.doneDates.includes(d)) monthDone += 1;
+        }
+      }
+    }
+    const monthPct = monthTotal ? Math.round(monthDone/monthTotal*100) : 0;
+    $('#monthBar').style.width = monthPct + '%';
+    $('#monthText').textContent = monthTotal ? `${monthDone} / ${monthTotal}（${monthPct}%）` : '対象なし';
+  }
+
+  function displayDoneState(t, dayStr){
+    if(t.repeat==='daily') return t.doneDates.includes(dayStr);
+    return t.completed;
+  }
+
+  function isOverdue(dueStr){
+    const today = new Date(); today.setHours(0,0,0,0);
+    const d = new Date(dueStr+'T00:00:00');
+    return d < today;
+  }
+  function inYearMonth(yyyy_mm_dd, y, m){
+    const [yy,mm] = yyyy_mm_dd.split('-').map(Number);
+    return yy === y && mm === m;
+  }
+  function todayStr(){
+    const d = new Date();
+    const M = String(d.getMonth()+1).padStart(2,'0');
+    const D = String(d.getDate()).padStart(2,'0');
+    return `${d.getFullYear()}-${M}-${D}`;
+  }
+  function ymStr(d){
+    const M = String(d.getMonth()+1).padStart(2,'0');
+    return `${d.getFullYear()}-${M}`;
+  }
+  function eachDateStr(firstDate, lastDate){
+    const arr = [];
+    const d = new Date(firstDate);
+    while(d <= lastDate){
+      const M = String(d.getMonth()+1).padStart(2,'0');
+      const D = String(d.getDate()).padStart(2,'0');
+      arr.push(`${d.getFullYear()}-${M}-${D}`);
+      d.setDate(d.getDate()+1);
+    }
+    return arr;
+  }
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, ch => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[ch]));
+  }
+})();
+</script>
+</body>
+</html>
